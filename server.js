@@ -113,11 +113,21 @@ function isAdmin(req) {
   return !!(s && s > now());
 }
 
+
+function getG(req) {
+  const m = /(?:^|;\s*)gu=([a-f0-9]+)/.exec(req.headers.cookie || '');
+  const se = m && db.gsess && db.gsess[m[1]];
+  if (!se || se.exp < now()) return null;
+  const u = db.gusers && db.gusers[se.sub];
+  return u && !u.suspended ? { sub: se.sub, ...u } : null;
+}
+const keyH = k => crypto.createHash('sha256').update('ak:' + String(k || '')).digest('hex');
+function ownsAd(req, key, ad) { const g = getG(req); if (g && ad.owner === g.sub) return true; return !!(key && ad.keyHash && ad.keyHash === keyH(key)); }
 function pub(ad) {
-  const { orderId, ...rest } = ad;
+  const { orderId, keyHash, owner, ...rest } = ad;
   return { ...rest, reserved: ad.status === 'reserved', sold: ad.status === 'sold' };
 }
-function pubFull(ad) { return { ...ad, reserved: ad.status === 'reserved', sold: ad.status === 'sold' }; }
+function pubFull(ad) { const { keyHash, owner, ...r0 } = ad; return { ...r0, reserved: ad.status === 'reserved', sold: ad.status === 'sold' }; }
 function userOf(ad) { return db.users[ad.phone]; }
 function visible(ad) { const u = userOf(ad); return (ad.status === 'published' || ad.status === 'reserved') && !(u && u.suspended); }
 
@@ -248,76 +258,47 @@ async function api(req, res, url) {
     const b = JSON.parse((await body(req)).toString() || '{}');
     const v = validateAd(b, db.categories);
     if (typeof v === 'string') return err(res, 400, v);
-    if (!/^\d{4,8}$/.test(toEn(b.pin))) return err(res, 400, 'الرقم السري لازم يكون من ٤ إلى ٨ أرقام');
-    const pin = toEn(b.pin);
-    let u = db.users[v.phone];
-    if (u && u.suspended) return err(res, 403, 'الحساب ده موقوف');
-    if (!u || !u.pinHash) {
-      const salt = uid(8);
-      u = db.users[v.phone] = { phone: v.phone, name: v.name, salt, pinHash: sha(pin, salt), suspended: false, createdAt: now() };
-    } else {
-      const ok = authOwner(v.phone, pin);
-      if (ok === 'locked') return err(res, 429, 'محاولات كتير غلط، جرّب بعد ١٠ دقايق');
-      if (!ok) return err(res, 403, 'الرقم السري غلط لرقم التليفون ده');
-    }
-    u.name = v.name;
-    const ad = { id: 'ad' + (++db.seq), views: 0, status: 'published', createdAt: now(), updatedAt: now(), ...v };
+    const g = getG(req);
+    const key = g ? null : uid(16);
+    const ad = { id: 'ad' + (++db.seq), views: 0, status: 'published', createdAt: now(), updatedAt: now(), ...v, owner: g ? g.sub : null, keyHash: key ? keyH(key) : null };
     db.ads.push(ad); log('إعلان جديد: ' + ad.title); save();
-    return json(res, 201, pubFull(ad));
+    return json(res, 201, { ...pubFull(ad), key });
   }
   if (p === '/api/my' && m === 'POST') {
     const b = JSON.parse((await body(req)).toString() || '{}');
-    const u = authOwner(b.phone, toEn(b.pin));
-    if (u === 'suspended') return err(res, 403, 'الحساب ده موقوف');
-    if (u === 'locked') return err(res, 429, 'محاولات كتير غلط، جرّب بعد ١٠ دقايق');
-    if (!u) return err(res, 403, 'رقم التليفون أو الرقم السري غلط، أو مفيش إعلانات بالرقم ده');
-    const list = db.ads.filter(a => a.phone === u.phone && a.status !== 'deleted').sort((a, b) => b.createdAt - a.createdAt);
+    const keys = b.keys && typeof b.keys === 'object' ? b.keys : {};
+    const g = getG(req);
+    const list = db.ads.filter(a => a.status !== 'deleted' && ((g && a.owner === g.sub) || (keys[a.id] && a.keyHash === keyH(keys[a.id])))).sort((a, c) => c.createdAt - a.createdAt);
     return json(res, 200, { ads: list.map(pubFull) });
+  }
+  if (p === '/api/me' && m === 'GET') { const g = getG(req); return json(res, 200, { user: g ? { name: g.name, email: g.email, picture: g.picture } : null }); }
+  if (p === '/api/logout' && m === 'POST') { return json(res, 200, { ok: true }, { 'Set-Cookie': 'gu=; Path=/; Max-Age=0' }); }
+  if (p === '/api/claim' && m === 'POST') {
+    const b = JSON.parse((await body(req)).toString() || '{}');
+    const g = getG(req); if (!g) return err(res, 401, 'سجّل دخول بجوجل الأول');
+    const keys = b.keys && typeof b.keys === 'object' ? b.keys : {};
+    let n = 0; for (const a of db.ads) if (!a.owner && keys[a.id] && a.keyHash === keyH(keys[a.id])) { a.owner = g.sub; n++; }
+    if (n) { log('ربط ' + n + ' إعلان بحساب جوجل'); save(); }
+    return json(res, 200, { claimed: n });
   }
   if ((mm = /^\/api\/ads\/(ad\d+)\/(update|status|delete)$/.exec(p)) && m === 'POST') {
     const b = JSON.parse((await body(req)).toString() || '{}');
     const ad = db.ads.find(a => a.id === mm[1]);
     if (!ad || ad.status === 'deleted') return err(res, 404, 'الإعلان مش موجود');
-    const u = authOwner(b.phone, toEn(b.pin));
-    if (u === 'suspended') return err(res, 403, 'الحساب ده موقوف');
-    if (u === 'locked') return err(res, 429, 'محاولات كتير غلط');
-    if (!u || u.phone !== ad.phone) return err(res, 403, 'مش مسموح لك تعدل الإعلان ده');
+    if (!ownsAd(req, b.key, ad)) return err(res, 403, 'مش مسموح لك تعدل الإعلان ده من الجهاز ده');
     if (mm[2] === 'delete') { ad.status = 'deleted'; ad.updatedAt = now(); log('حذف إعلان: ' + ad.title); }
     else if (mm[2] === 'status') {
       if (ad.status === 'suspended') return err(res, 403, 'الإعلان ده موقوف من الإدارة');
       if (!['published', 'unpublished', 'reserved', 'sold'].includes(b.status)) return err(res, 400, 'حالة غير صحيحة');
       ad.status = b.status; ad.updatedAt = now(); log(({published:'نشر ',unpublished:'إلغاء نشر ',reserved:'حجز ',sold:'تم بيع '}[b.status]) + ad.title);
     } else {
-      const v = validateAd({ ...b.ad, phone: ad.phone }, db.categories);
+      const v = validateAd({ ...b.ad }, db.categories);
       if (typeof v === 'string') return err(res, 400, v);
       Object.assign(ad, v, { updatedAt: now(), sample: false });
       log('تعديل إعلان: ' + ad.title);
     }
     save();
     return json(res, 200, pubFull(ad));
-  }
-
-  // ---- accounts ----
-  if (p === '/api/register' && m === 'POST') {
-    const b = JSON.parse((await body(req)).toString() || '{}');
-    const name = String(b.name || '').trim(), phone = normPhone(b.phone), pin = toEn(b.pin);
-    if (name.length < 2 || name.length > 50) return err(res, 400, 'اكتب اسمك');
-    if (!phoneOk(phone)) return err(res, 400, 'رقم التليفون لازم يكون رقم موبايل مصري من ١١ رقم');
-    if (!/^\d{4,8}$/.test(pin)) return err(res, 400, 'الرقم السري لازم يكون من ٤ إلى ٨ أرقام');
-    let u = db.users[phone];
-    if (u && u.pinHash) return err(res, 409, 'الرقم ده مسجل قبل كده، ادخل بالرقم السري');
-    const salt = uid(8);
-    db.users[phone] = { phone, name, salt, pinHash: sha(pin, salt), suspended: false, createdAt: now() };
-    log('مستخدم جديد: ' + name); save();
-    return json(res, 201, { name, phone });
-  }
-  if (p === '/api/login' && m === 'POST') {
-    const b = JSON.parse((await body(req)).toString() || '{}');
-    const u = authOwner(b.phone, toEn(b.pin));
-    if (u === 'suspended') return err(res, 403, 'الحساب ده موقوف');
-    if (u === 'locked') return err(res, 429, 'محاولات كتير غلط، جرّب بعد ١٠ دقايق');
-    if (!u) return err(res, 403, 'رقم التليفون أو الرقم السري غلط');
-    return json(res, 200, { name: u.name, phone: u.phone });
   }
 
   // ---- admin ----
@@ -344,9 +325,9 @@ async function api(req, res, url) {
     if (p === '/api/admin/data' && m === 'GET') {
       const cnt = s => db.ads.filter(a => a.status === s).length;
       return json(res, 200, {
-        stats: { ads: db.ads.length - cnt('deleted'), published: cnt('published'), unpublished: cnt('unpublished'), suspended: cnt('suspended'), deleted: cnt('deleted'), users: Object.keys(db.users).length, suspendedUsers: Object.values(db.users).filter(u => u.suspended).length, sell: db.ads.filter(a => a.type === 'sell' && a.status === 'published').length, want: db.ads.filter(a => a.type === 'want' && a.status === 'published').length },
+        stats: { ads: db.ads.length - cnt('deleted'), published: cnt('published'), unpublished: cnt('unpublished'), suspended: cnt('suspended'), deleted: cnt('deleted'), users: new Set(db.ads.map(a => a.phone)).size, suspendedUsers: Object.values(db.users).filter(u => u.suspended).length, sell: db.ads.filter(a => a.type === 'sell' && a.status === 'published').length, want: db.ads.filter(a => a.type === 'want' && a.status === 'published').length },
         ads: [...db.ads].sort((a, b) => b.updatedAt - a.updatedAt),
-        users: Object.values(db.users).map(({ pinHash, salt, ...u }) => ({ ...u, adCount: db.ads.filter(a => a.phone === u.phone && a.status !== 'deleted').length })),
+        users: [...new Set(db.ads.map(a => a.phone))].map(ph => { const u = db.users[ph] || {}; const as = db.ads.filter(a => a.phone === ph); return { phone: ph, name: u.name || as[0].name, suspended: !!u.suspended, createdAt: u.createdAt || as[as.length - 1].createdAt, adCount: as.filter(a => a.status !== 'deleted').length }; }),
         categories: db.categories, log: db.log.slice(0, 30)
       });
     }
@@ -365,8 +346,8 @@ async function api(req, res, url) {
     }
     if ((mm = /^\/api\/admin\/users\/(\d+)$/.exec(p)) && m === 'POST') {
       const b = JSON.parse((await body(req)).toString() || '{}');
-      const u = db.users[mm[1]];
-      if (!u) return err(res, 404, 'مش موجود');
+      let u = db.users[mm[1]];
+      if (!u) { const a0 = db.ads.find(a => a.phone === mm[1]); if (!a0) return err(res, 404, 'مش موجود'); u = db.users[mm[1]] = { phone: mm[1], name: a0.name, suspended: false, createdAt: a0.createdAt }; }
       u.suspended = !!b.suspended; log('الإدارة: ' + (u.suspended ? 'إيقاف ' : 'تفعيل ') + u.phone); save();
       return json(res, 200, { ok: true });
     }
@@ -406,7 +387,8 @@ async function googleAuth(req, res, url, p) {
   if (p === '/auth/google') {
     const st = uid(16);
     const q = new URLSearchParams({ client_id: GID, redirect_uri: BASE_URL + '/auth/google/callback', response_type: 'code', scope: 'openid email profile', state: st, prompt: 'select_account' });
-    res.writeHead(302, { Location: 'https://accounts.google.com/o/oauth2/v2/auth?' + q, 'Set-Cookie': `gst=${st}; HttpOnly; Path=/; Max-Age=600; SameSite=Lax; Secure` });
+    const gm = url.searchParams.get('admin') ? 'a' : 'u';
+    res.writeHead(302, { Location: 'https://accounts.google.com/o/oauth2/v2/auth?' + q, 'Set-Cookie': [`gst=${st}; HttpOnly; Path=/; Max-Age=600; SameSite=Lax; Secure`, `gm=${gm}; HttpOnly; Path=/; Max-Age=600; SameSite=Lax; Secure`] });
     return res.end();
   }
   const cm = /(?:^|;\s*)gst=([a-f0-9]+)/.exec(req.headers.cookie || '');
@@ -417,10 +399,22 @@ async function googleAuth(req, res, url, p) {
   let c; try { c = JSON.parse(Buffer.from(t.id_token.split('.')[1], 'base64url').toString()); } catch (e) { return page(res, 401, 'فشل الدخول بجوجل.'); }
   if (c.aud !== GID || !/accounts\.google\.com$/.test(c.iss || '') || !c.email_verified) return page(res, 401, 'فشل الدخول بجوجل.');
   const email = String(c.email || '').toLowerCase();
-  if (!ADMIN_EMAILS.includes(email)) { log('محاولة دخول إدارة مرفوضة: ' + email); return page(res, 403, 'الحساب ' + email.replace(/[<>&]/g, '') + ' مش مصرّح له بدخول الإدارة.', { 'Set-Cookie': 'gst=; Path=/; Max-Age=0' }); }
-  const tok = uid(16); sessions.set(tok, now() + 12 * 3600e3);
-  log('دخول الإدارة بجوجل: ' + email);
-  res.writeHead(302, { Location: '/admin', 'Set-Cookie': [`adm=${tok}; HttpOnly; Path=/; Max-Age=43200; SameSite=Lax`, 'gst=; Path=/; Max-Age=0'] });
+  const isAdminMode = /(?:^|;\s*)gm=a/.test(req.headers.cookie || '');
+  const isAdm = ADMIN_EMAILS.includes(email);
+  const clear = ['gst=; Path=/; Max-Age=0', 'gm=; Path=/; Max-Age=0'];
+  if (isAdminMode && !isAdm) { log('محاولة دخول إدارة مرفوضة: ' + email); return page(res, 403, 'الحساب ' + email.replace(/[<>&]/g, '') + ' مش مصرّح له بدخول الإدارة.', { 'Set-Cookie': clear }); }
+  const cookies = clear.slice();
+  db.gusers = db.gusers || {}; db.gsess = db.gsess || {};
+  const prev = db.gusers[c.sub] || {};
+  db.gusers[c.sub] = { ...prev, name: c.name || email, email, picture: c.picture || '', createdAt: prev.createdAt || now(), lastLogin: now() };
+  for (const k of Object.keys(db.gsess)) if (db.gsess[k].exp < now()) delete db.gsess[k];
+  const gt = uid(24); db.gsess[gt] = { sub: c.sub, exp: now() + 30 * 86400e3 };
+  cookies.push(`gu=${gt}; HttpOnly; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`);
+  let loc = '/#/mine?claim=1';
+  if (isAdminMode && isAdm) { const tok = uid(16); sessions.set(tok, now() + 12 * 3600e3); cookies.push(`adm=${tok}; HttpOnly; Path=/; Max-Age=43200; SameSite=Lax; Secure`); log('دخول الإدارة بجوجل: ' + email); loc = '/admin'; }
+  else log('دخول مستخدم بجوجل: ' + email);
+  save();
+  res.writeHead(302, { Location: loc, 'Set-Cookie': cookies });
   return res.end();
 }
 

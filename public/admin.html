@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>لوحة الإدارة - سوقنا</title><link rel="stylesheet" href="/style.css">
+<meta name="robots" content="noindex,nofollow"><title>لوحة الإدارة - سوقنا</title><link rel="stylesheet" href="/style.css"><meta name="theme-color" content="#111214">
 <style>
 .tabs{display:flex;gap:6px;overflow-x:auto;margin:12px 0;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
 .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}@media(min-width:700px){.stats{grid-template-columns:repeat(4,1fr)}}
@@ -8,8 +8,9 @@
 .li{background:#fff;border:1px solid var(--line);border-radius:4px;padding:10px;margin-bottom:8px}
 .li .t{font-weight:600}.li .m{color:var(--mute);font-size:13px}
 .logrow{padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.chip{border:1px solid var(--line);background:#fff;padding:6px 16px;border-radius:99px;font-weight:700;cursor:pointer;white-space:nowrap}.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}.cats{display:flex;gap:6px;overflow-x:auto;margin:8px 0}.stat{border-top:4px solid var(--a)}body{padding-bottom:30px}h1,h2{font-weight:900}h2{border-bottom:2px solid var(--ink);padding-bottom:4px}
 </style></head><body>
-<header class="top"><div class="wrap top-in"><a class="brand" href="/admin">لوحة الإدارة</a><nav class="nav"><a href="/">المتجر</a><button class="btn btn-sm" id="out" hidden>خروج</button></nav></div></header>
+<header class="hdr"><div class="wrap hdr-in"><a class="brand" href="/admin">سوقنا<i></i></a><span style="color:#c9ccd1;font-weight:700">لوحة الإدارة</span><nav class="hact"><a href="/" class="btn btn-sm btn-accent">المتجر</a><button class="btn btn-sm" id="out" hidden>خروج</button></nav></div></header>
 <main class="wrap" id="app"></main>
 <div id="toast" class="toast"></div>
 <script>
@@ -22,7 +23,7 @@ const ST={reserved:'محجوز',sold:'تم البيع',published:'منشور',un
 const dt=t=>new Date(t).toLocaleString('ar-EG',{day:'numeric',month:'long',hour:'numeric',minute:'2-digit'});
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2500)}
 async function api(p,body){const r=await fetch(p,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(r.status===401&&p!=='/api/admin/login'){login();throw new Error('auth')}if(!r.ok)throw new Error(j.error||'خطأ');return j}
-function login(msg){document.getElementById('out').hidden=true;$app.innerHTML=`<h1>دخول الإدارة</h1><form id="lf" class="panel"><div class="field"><label class="f" for="pw">كلمة السر</label><input class="in" id="pw" type="password" autocomplete="current-password"></div><a class="btn btn-ink" style="width:100%;margin-bottom:10px" href="/auth/google">الدخول بحساب جوجل</a><div id="m">${msg?`<div class="err">${esc(msg)}</div>`:''}</div><button class="btn btn-ink" style="width:100%">دخول</button></form>`;
+function login(msg){document.getElementById('out').hidden=true;$app.innerHTML=`<h1 class="pt">دخول الإدارة</h1><form id="lf" class="panel" style="max-width:460px"><div class="field"><label class="f" for="pw">كلمة السر</label><input class="in" id="pw" type="password" autocomplete="current-password"></div><a class="btn btn-ink" style="width:100%;margin-bottom:10px" href="/auth/google?admin=1">الدخول بحساب جوجل</a><div id="m">${msg?`<div class="err">${esc(msg)}</div>`:''}</div><button class="btn btn-ink" style="width:100%">دخول</button></form>`;
 document.getElementById('lf').onsubmit=async e=>{e.preventDefault();try{await api('/api/admin/login',{password:document.getElementById('pw').value});load()}catch(er){login(er.message)}}}
 let confirmed=0,tab='over',fil='all',D;
 async function load(){try{D=await api('/api/admin/data')}catch(e){return}document.getElementById('out').hidden=false;draw()}

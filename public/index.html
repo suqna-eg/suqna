@@ -3,23 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f7f5f0">
-<title>سوقنا - بيع واشتري</title>
-<meta name="description" content="سوقنا: إعلانات بيع وشراء في مصر مجانًا.">
-<meta property="og:title" content="سوقنا - بيع واشتري">
+<meta name="theme-color" content="#111214">
+<title>سوقنا - بيع واشتري في مصر</title>
+<meta name="description" content="سوقنا: إعلانات بيع وشراء في مصر مجانًا. عقارات وسيارات وموبايلات وأكتر.">
+<meta property="og:title" content="سوقنا - بيع واشتري في مصر">
 <meta property="og:description" content="إعلانات بيع وشراء في مصر مجانًا.">
-<link rel="icon" href="data:,">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23111214'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23FA9000'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header class="top">
-  <div class="wrap top-in">
-    <a class="brand" href="#/">سوقنا</a>
-    <nav class="nav"></nav>
-  </div>
-</header>
+<header class="hdr"><div class="wrap hdr-in">
+  <a class="brand" href="#/" aria-label="سوقنا - الرئيسية">سوقنا<i></i></a>
+  <button class="catbtn" id="catbtn" aria-expanded="false" aria-controls="mega"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>الأقسام</span></button>
+  <div class="hsearch"><form id="hs" role="search"><input name="q" type="search" placeholder="ابحث في سوقنا..." aria-label="بحث"><button aria-label="بحث"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button></form></div>
+  <nav class="hact" id="nav"></nav>
+</div></header>
+<div class="mega" id="mega" role="dialog" aria-label="الأقسام"><div class="mega-in" id="megain"></div></div>
 <main id="app" class="wrap" aria-live="polite"></main>
-<footer class="foot wrap">سوقنا — إعلانات مجانية. التعامل بين البائع والمشتري مباشرة. <a href="#/about" style="text-decoration:underline">عن سوقنا</a></footer>
+<footer class="foot"><div class="wrap">
+  <div class="cols">
+    <div><h4>سوقنا</h4><div>إعلانات مجانية للبيع والشراء في مصر. التعامل بين البائع والمشتري مباشرة.</div></div>
+    <div><h4>روابط</h4><a href="#/about">عن سوقنا</a><a href="#/new">أضف إعلان</a><a href="#/mine">إعلاناتي</a></div>
+    <div><h4>قانوني</h4><a href="#/privacy">سياسة الخصوصية</a><a href="#/terms">شروط الاستخدام</a></div>
+  </div>
+  <div class="cp">سوقنا — إعلانات مجانية. التعامل بين البائع والمشتري مباشرة.</div>
+</div></footer>
+<nav class="bnav" id="bnav" aria-label="التنقل">
+  <a href="#/" data-n="home"><svg class="i" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>الرئيسية</a>
+  <a href="#/search" data-n="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>بحث</a>
+  <a href="#/new" class="add" data-n="new"><span class="c"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>أضف إعلان</a>
+  <a href="#/mine" data-n="mine"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>إعلاناتي</a>
+  <a href="#/account" data-n="account"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>حساب</a>
+</nav>
 <div id="toast" class="toast" role="status"></div>
 <script src="/app.js"></script>
 </body>
