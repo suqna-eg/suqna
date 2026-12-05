@@ -376,13 +376,66 @@ async function api(req, res, url) {
   return err(res, 404, 'مسار غير معروف');
 }
 
+
+// ---- Google sign-in (admin) ----
+const GID = process.env.GOOGLE_CLIENT_ID, GSEC = process.env.GOOGLE_CLIENT_SECRET;
+const BASE_URL = (process.env.BASE_URL || 'https://suqna.onrender.com').replace(/\/$/, '');
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || 'abokremmostafah@gmail.com').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+function httpsPost(host, pth, form) {
+  return new Promise((resolve, reject) => {
+    const data = new URLSearchParams(form).toString();
+    const rq = require('https').request({ host, path: pth, method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(data) } }, r => {
+      const ch = []; r.on('data', c => ch.push(c)); r.on('end', () => { try { resolve(JSON.parse(Buffer.concat(ch).toString())); } catch (e) { reject(e); } });
+    });
+    rq.on('error', reject); rq.setTimeout(15000, () => rq.destroy(new Error('timeout'))); rq.end(data);
+  });
+}
+function page(res, status, msg, extra) {
+  res.writeHead(status, Object.assign({ 'Content-Type': 'text/html; charset=utf-8' }, extra || {}));
+  res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body dir="rtl" style="font-family:sans-serif;padding:24px;max-width:480px;margin:auto"><p>' + msg + '</p><p><a href="/admin">رجوع</a></p>');
+}
+async function googleAuth(req, res, url, p) {
+  if (!GID || !GSEC) return page(res, 503, 'الدخول بجوجل لسه مش متفعّل على السيرفر.');
+  if (p === '/auth/google') {
+    const st = uid(16);
+    const q = new URLSearchParams({ client_id: GID, redirect_uri: BASE_URL + '/auth/google/callback', response_type: 'code', scope: 'openid email profile', state: st, prompt: 'select_account' });
+    res.writeHead(302, { Location: 'https://accounts.google.com/o/oauth2/v2/auth?' + q, 'Set-Cookie': `gst=${st}; HttpOnly; Path=/; Max-Age=600; SameSite=Lax; Secure` });
+    return res.end();
+  }
+  const cm = /(?:^|;\s*)gst=([a-f0-9]+)/.exec(req.headers.cookie || '');
+  if (!cm || cm[1] !== url.searchParams.get('state') || !url.searchParams.get('code')) return page(res, 400, 'الطلب غير صالح، جرّب تاني.');
+  let t;
+  try { t = await httpsPost('oauth2.googleapis.com', '/token', { code: url.searchParams.get('code'), client_id: GID, client_secret: GSEC, redirect_uri: BASE_URL + '/auth/google/callback', grant_type: 'authorization_code' }); } catch (e) { return page(res, 502, 'تعذّر الاتصال بجوجل.'); }
+  if (!t.id_token) return page(res, 401, 'فشل الدخول بجوجل.');
+  let c; try { c = JSON.parse(Buffer.from(t.id_token.split('.')[1], 'base64url').toString()); } catch (e) { return page(res, 401, 'فشل الدخول بجوجل.'); }
+  if (c.aud !== GID || !/accounts\.google\.com$/.test(c.iss || '') || !c.email_verified) return page(res, 401, 'فشل الدخول بجوجل.');
+  const email = String(c.email || '').toLowerCase();
+  if (!ADMIN_EMAILS.includes(email)) { log('محاولة دخول إدارة مرفوضة: ' + email); return page(res, 403, 'الحساب ' + email.replace(/[<>&]/g, '') + ' مش مصرّح له بدخول الإدارة.', { 'Set-Cookie': 'gst=; Path=/; Max-Age=0' }); }
+  const tok = uid(16); sessions.set(tok, now() + 12 * 3600e3);
+  log('دخول الإدارة بجوجل: ' + email);
+  res.writeHead(302, { Location: '/admin', 'Set-Cookie': [`adm=${tok}; HttpOnly; Path=/; Max-Age=43200; SameSite=Lax`, 'gst=; Path=/; Max-Age=0'] });
+  return res.end();
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
     const p = decodeURIComponent(url.pathname);
+    if (p === '/auth/google' || p === '/auth/google/callback') return await googleAuth(req, res, url, p);
     if (p.startsWith('/api/')) return await api(req, res, url);
     if (p.startsWith('/proof/')) { if (!isAdmin(req)) { res.writeHead(401); return res.end(); } return sendBlob(res, await getBlob('proof', p), p, 'private, max-age=600'); }
     if (p.startsWith('/img/')) return sendBlob(res, await getBlob('img', p), p, 'public, max-age=31536000, immutable');
+    if (p.startsWith('/admin/enter/')) {
+      const real = process.env.ADMIN_ENTER_TOKEN || '';
+      const ipk = 'ent:' + req.socket.remoteAddress;
+      if (real.length < 32 || tooMany(ipk, 8)) { res.writeHead(404); return res.end(); }
+      const a = Buffer.from(p.slice(13)), r = Buffer.from(real);
+      if (a.length !== r.length || !crypto.timingSafeEqual(a, r)) { fail(ipk); res.writeHead(404); return res.end(); }
+      const tok = uid(16); sessions.set(tok, now() + 24 * 3600e3);
+      log('دخول الإدارة برابط مباشر');
+      res.writeHead(302, { Location: '/admin', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Set-Cookie': `adm=${tok}; HttpOnly; Path=/; Max-Age=86400; SameSite=Lax; Secure` });
+      return res.end();
+    }
     if (p === '/admin' || p === '/admin/') return serveFile(res, path.join(ROOT, 'public', 'admin.html'));
     const f = path.join(ROOT, 'public', p === '/' ? 'index.html' : path.normalize(p).replace(/^(\.\.[\/\\])+/, ''));
     if (!f.startsWith(path.join(ROOT, 'public'))) { res.writeHead(403); return res.end(); }
