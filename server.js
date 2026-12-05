@@ -325,9 +325,16 @@ async function api(req, res, url) {
     const ipk = 'adm:' + req.socket.remoteAddress;
     if (tooMany(ipk, 6)) return err(res, 429, 'محاولات كتير، جرّب بعد ١٠ دقايق');
     const b = JSON.parse((await body(req)).toString() || '{}');
-    const real = (process.env.ADMIN_PASSWORD || fs.readFileSync(PW_FILE, 'utf8')).trim();
-    const a = Buffer.from(String(b.password || '')), r = Buffer.from(real);
-    if (a.length !== r.length || !crypto.timingSafeEqual(a, r)) { fail(ipk); return err(res, 401, 'كلمة السر غلط'); }
+    let okPw = false;
+    if (db.settings.adminPw) {
+      const h = crypto.scryptSync(String(b.password || ''), Buffer.from(db.settings.adminPw.salt, 'hex'), 32);
+      okPw = crypto.timingSafeEqual(h, Buffer.from(db.settings.adminPw.hash, 'hex'));
+    } else {
+      const real = (process.env.ADMIN_PASSWORD || fs.readFileSync(PW_FILE, 'utf8')).trim();
+      const a = Buffer.from(String(b.password || '')), r = Buffer.from(real);
+      okPw = a.length === r.length && crypto.timingSafeEqual(a, r);
+    }
+    if (!okPw) { fail(ipk); return err(res, 401, 'كلمة السر غلط'); }
     const tok = uid(16); sessions.set(tok, now() + 12 * 3600e3);
     return json(res, 200, { ok: true }, { 'Set-Cookie': `adm=${tok}; HttpOnly; Path=/; Max-Age=43200; SameSite=Strict` });
   }
@@ -425,6 +432,25 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/api/')) return await api(req, res, url);
     if (p.startsWith('/proof/')) { if (!isAdmin(req)) { res.writeHead(401); return res.end(); } return sendBlob(res, await getBlob('proof', p), p, 'private, max-age=600'); }
     if (p.startsWith('/img/')) return sendBlob(res, await getBlob('img', p), p, 'public, max-age=31536000, immutable');
+    if (p.startsWith('/admin/setup/')) {
+      const real = process.env.ADMIN_ENTER_TOKEN || '';
+      const ipk = 'set:' + req.socket.remoteAddress;
+      const hdr = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
+      const a = Buffer.from(p.slice(13)), r = Buffer.from(real);
+      if (real.length < 32 || tooMany(ipk, 8) || a.length !== r.length || !crypto.timingSafeEqual(a, r)) { fail(ipk); res.writeHead(404); return res.end(); }
+      if (db.settings.setupDone) { res.writeHead(410, hdr); return res.end('<!doctype html><meta charset="utf-8"><body dir="rtl" style="font-family:sans-serif;padding:24px">رابط الإعداد اتستخدم قبل كده. ادخل من <a href="/admin">/admin</a>.'); }
+      const formHtml = m => '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body dir="rtl" style="font-family:Cairo,sans-serif;padding:20px;max-width:420px;margin:auto"><h2>كلمة سر لوحة الإدارة</h2>' + (m ? '<p style="color:#b00">' + m + '</p>' : '') + '<form method="post"><p><label>كلمة السر الجديدة (٨ حروف على الأقل)<br><input name="pw" type="password" autocomplete="new-password" style="width:100%;padding:10px;font-size:16px"></label></p><p><label>تأكيد كلمة السر<br><input name="pw2" type="password" autocomplete="new-password" style="width:100%;padding:10px;font-size:16px"></label></p><button style="padding:10px 18px;font-size:16px">حفظ</button></form>';
+      if (req.method !== 'POST') { res.writeHead(200, hdr); return res.end(formHtml('')); }
+      const f = new URLSearchParams((await body(req)).toString());
+      const pw = f.get('pw') || '';
+      if (pw.length < 8) { res.writeHead(200, hdr); return res.end(formHtml('كلمة السر أقل من ٨ حروف.')); }
+      if (pw !== f.get('pw2')) { res.writeHead(200, hdr); return res.end(formHtml('التأكيد مش مطابق.')); }
+      const salt = crypto.randomBytes(16);
+      db.settings.adminPw = { salt: salt.toString('hex'), hash: crypto.scryptSync(pw, salt, 32).toString('hex') };
+      db.settings.setupDone = true; sessions.clear();
+      log('الإدارة: اتحفظت كلمة سر جديدة'); save();
+      res.writeHead(302, { Location: '/admin', 'Cache-Control': 'no-store' }); return res.end();
+    }
     if (p.startsWith('/admin/enter/')) {
       const real = process.env.ADMIN_ENTER_TOKEN || '';
       const ipk = 'ent:' + req.socket.remoteAddress;
