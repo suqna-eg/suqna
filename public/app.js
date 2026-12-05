@@ -7,7 +7,7 @@ const getKeys = () => { try { return JSON.parse(localStorage.getItem(KEYS)) || {
 const setKey = (id, k) => { try { const o = getKeys(); o[id] = k; localStorage.setItem(KEYS, JSON.stringify(o)); } catch (e) {} };
 const delKey = id => { try { const o = getKeys(); delete o[id]; localStorage.setItem(KEYS, JSON.stringify(o)); } catch (e) {} };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const nf = new Intl.NumberFormat('ar-EG');
+const nf = new Intl.NumberFormat('en-US');
 const num = n => nf.format(n);
 const en = v => String(v == null ? '' : v).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const catName = id => (CFG.categories.find(c => c.id === id) || {}).name || '';
@@ -36,9 +36,9 @@ function ago(t) {
   const m = Math.floor(s / 60); if (m < 60) return m === 1 ? 'من دقيقة' : m === 2 ? 'من دقيقتين' : m <= 10 ? `من ${num(m)} دقائق` : `من ${num(m)} دقيقة`;
   const h = Math.floor(m / 60); if (h < 24) return h === 1 ? 'من ساعة' : h === 2 ? 'من ساعتين' : h <= 10 ? `من ${num(h)} ساعات` : `من ${num(h)} ساعة`;
   const d = Math.floor(h / 24); if (d < 30) return d === 1 ? 'من يوم' : d === 2 ? 'من يومين' : d <= 10 ? `من ${num(d)} أيام` : `من ${num(d)} يوم`;
-  return new Date(t).toLocaleDateString('ar-EG');
+  return new Date(t).toLocaleDateString('ar-EG-u-nu-latn');
 }
-const fullDate = t => new Date(t).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+const fullDate = t => new Date(t).toLocaleDateString('ar-EG-u-nu-latn', { year: 'numeric', month: 'long', day: 'numeric' });
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3000); }
 async function api(path, opts) {
   let r;
@@ -169,7 +169,7 @@ async function adPage(id) {
   const a = await api('/api/ads/' + encodeURIComponent(id));
   const imgs = a.images || [];
   const gal = imgs.length
-    ? `<div class="gal-w"><div class="gal" id="gal">${imgs.map((u, i) => `<div><img src="${esc(u)}" alt="${esc(a.title)} - صورة ${i + 1}"></div>`).join('')}</div>${imgs.length > 1 ? `<span class="gcount" id="gc">١ / ${num(imgs.length)}</span><button class="gnav r" id="gp" aria-label="السابقة">&rsaquo;</button><button class="gnav l" id="gn" aria-label="التالية">&lsaquo;</button>` : ''}</div>${imgs.length > 1 ? `<div class="thumbs" id="th">${imgs.map((u, i) => `<img src="${esc(u)}" alt="" data-i="${i}" class="${i ? '' : 'on'}">`).join('')}</div>` : ''}`
+    ? `<div class="gal-w"><div class="gal" id="gal">${imgs.map((u, i) => `<div><img src="${esc(u)}" alt="${esc(a.title)} - صورة ${i + 1}"></div>`).join('')}</div>${imgs.length > 1 ? `<span class="gcount" id="gc" dir="ltr">1 / ${num(imgs.length)}</span><button class="gnav r" id="gp" aria-label="السابقة">&rsaquo;</button><button class="gnav l" id="gn" aria-label="التالية">&lsaquo;</button>` : ''}</div>${imgs.length > 1 ? `<div class="thumbs" id="th">${imgs.map((u, i) => `<img src="${esc(u)}" alt="" data-i="${i}" class="${i ? '' : 'on'}">`).join('')}</div>` : ''}`
     : `<div class="gal-w"><div class="noimg" style="aspect-ratio:4/3">بدون صور</div></div>`;
   const isW = a.type === 'want';
   document.title = a.title + ' - سوقنا';
@@ -182,8 +182,7 @@ async function adPage(id) {
   kv.push(['المكان', a.gov + (a.city ? ' - ' + a.city : '')], ['التاريخ', fullDate(a.createdAt)], ['المشاهدات', num(a.views)]);
   const mine_ = !!getKeys()[a.id] || false;
   $app.innerHTML = `<div class="crumb"><a href="#/">الرئيسية</a> / <a href="#/search?cat=${a.cat}">${esc(catName(a.cat))}</a></div>
-  <div class="detail"><div>${gal}
-   <div class="panel" style="margin-top:14px"><b style="font-size:19px">${isW ? 'تفاصيل الطلب' : 'الوصف'}</b><p class="desc" style="margin:8px 0 0">${esc(a.desc)}</p></div></div>
+  <div class="detail"><div class="d-gal">${gal}</div>
   <div class="side"><div class="panel">
     <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap"><span class="badge ${a.type}">${isW ? 'مطلوب' : 'للبيع'}</span>${dealBadge(a)}${a.reserved ? '<span class="badge st">محجوز</span>' : ''}${a.sold ? '<span class="badge st">تم البيع</span>' : ''}${a.sample ? '<span class="badge sample">إعلان تجريبي</span>' : ''}</div>
     <h1 style="margin:0 0 6px;font-size:26px;line-height:1.45">${esc(a.title)}</h1>
@@ -194,7 +193,8 @@ async function adPage(id) {
     <div class="hint">التعامل مباشر مع صاحب الإعلان. الموقع مش طرف في الصفقة.</div>
     <div class="cta-fixed" style="margin-top:12px">${cta}</div></div>
   ${mine_ ? `<a class="btn" style="width:100%;margin-top:12px" href="#/edit/${a.id}">تعديل إعلاني</a>` : ''}
-  </div></div>
+  </div>
+  <div class="panel d-desc"><b style="font-size:19px">${isW ? 'تفاصيل الطلب' : 'الوصف'}</b><p class="desc" style="margin:8px 0 0">${esc(a.desc)}</p></div></div>
   <div id="sim"></div>`;
   document.body.classList.add('hasCta');
   const g = document.getElementById('gal');
@@ -261,7 +261,7 @@ async function form(editId) {
   <form id="f" novalidate class="panel">
    <section data-s="1">
     <div class="field"><div class="seg" id="ft"><button type="button" data-t="sell">عندي حاجة للبيع</button><button type="button" data-t="want">عايز أشتري</button></div></div>
-    <div class="field"><label class="f" for="title">عنوان الإعلان</label><input class="in" id="title" maxlength="90" value="${esc(d.title)}" placeholder="مثال: آيفون ١٣ بحالة جيدة"><div class="fe" id="e-title"></div></div>
+    <div class="field"><label class="f" for="title">عنوان الإعلان</label><input class="in" id="title" maxlength="90" value="${esc(d.title)}" placeholder="مثال: آيفون 13 بحالة جيدة"><div class="fe" id="e-title"></div></div>
     <div class="field"><label class="f" for="cat">القسم</label><select class="in" id="cat"><option value="">اختار القسم</option>${CFG.categories.map(c => `<option value="${c.id}" ${d.cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select><div class="fe" id="e-cat"></div></div>
     <div id="rewrap" hidden>
       <div class="field"><label class="f" for="rsub">نوع العقار</label><select class="in" id="rsub"><option value="">اختار النوع</option></select><div class="fe" id="e-rsub"></div></div>
@@ -274,13 +274,13 @@ async function form(editId) {
     <div class="field"><label class="f" for="price" id="plabel">السعر (جنيه)</label><input class="in" id="price" inputmode="numeric" value="${d.price == null ? '' : d.price}" placeholder="اتركه فاضي لو مش عايز تكتب سعر"><label class="chk"><input type="checkbox" id="neg" ${d.negotiable ? 'checked' : ''}><span id="neglabel">قابل للتفاوض</span></label></div>
    </section>
    <section data-s="2" hidden>
-    <div class="field"><label class="f">الصور (حتى ٨)</label><label class="drop" id="drop" for="files"><b>اسحب الصور هنا أو اضغط للاختيار</b>أول صورة هي صورة الغلاف</label><input type="file" id="files" accept="image/*" multiple style="position:absolute;opacity:0;width:1px;height:1px"><div class="imgs" id="imgs"></div></div>
+    <div class="field"><label class="f">الصور (حتى 8)</label><label class="drop" id="drop" for="files"><b>اسحب الصور هنا أو اضغط للاختيار</b>أول صورة هي صورة الغلاف</label><input type="file" id="files" accept="image/*" multiple style="position:absolute;opacity:0;width:1px;height:1px"><div class="imgs" id="imgs"></div></div>
     <div class="field"><label class="f" for="gov">المحافظة</label><select class="in" id="gov"><option value="">اختار المحافظة</option>${CFG.govs.map(g => `<option ${d.gov === g ? 'selected' : ''}>${g}</option>`).join('')}</select><div class="fe" id="e-gov"></div></div>
     <div class="field"><label class="f" for="city">المدينة / المنطقة (اختياري)</label><input class="in" id="city" maxlength="60" value="${esc(d.city)}"></div>
    </section>
    <section data-s="3" hidden>
     <div class="field"><label class="f" for="name">اسمك</label><input class="in" id="name" maxlength="50" value="${esc(d.name)}" autocomplete="name"><div class="fe" id="e-name"></div></div>
-    <div class="field"><label class="f" for="phone">رقم التليفون</label><input class="in" id="phone" type="tel" inputmode="tel" dir="ltr" style="text-align:right" value="${esc(d.phone)}" placeholder="01012345678" autocomplete="tel"><div class="hint">رقم مصري من ١١ رقم بيبدأ بـ 010 أو 011 أو 012 أو 015. هيظهر للمشترين على الإعلان.</div><div class="fe" id="e-phone"></div></div>
+    <div class="field"><label class="f" for="phone">رقم التليفون</label><input class="in" id="phone" type="tel" inputmode="tel" dir="ltr" style="text-align:right" value="${esc(d.phone)}" placeholder="01012345678" autocomplete="tel"><div class="hint">رقم مصري من 11 رقم بيبدأ بـ 010 أو 011 أو 012 أو 015. هيظهر للمشترين على الإعلان.</div><div class="fe" id="e-phone"></div></div>
     <div class="field"><label class="chk"><input type="checkbox" id="same" ${sameWa ? 'checked' : ''}><span>رقم الواتساب هو نفس رقم التليفون</span></label><div id="wawrap" ${sameWa ? 'hidden' : ''} style="margin-top:8px"><label class="f" for="wa">رقم الواتساب</label><input class="in" id="wa" type="tel" inputmode="tel" dir="ltr" style="text-align:right" value="${esc(sameWa ? '' : d.whatsapp)}" placeholder="01012345678"><div class="fe" id="e-wa"></div></div></div>
     ${!ad && !USER ? `<div class="note">الإعلان هيتحفظ على جهازك علشان تعدّله وتمسحه. لو عايز تلاقيه من أي جهاز، <a href="/auth/google" style="text-decoration:underline;font-weight:700">سجّل دخول بجوجل</a> قبل ما تنشر.</div>` : ''}
    </section>
@@ -320,7 +320,7 @@ async function form(editId) {
   const addFiles = files => {
     const room = 8 - images.length - uploading;
     files = files.filter(f => /^image\//.test(f.type) || !f.type);
-    if (files.length > room) toast(`أقصى عدد ٨ صور. هنرفع أول ${num(Math.max(room, 0))} بس`);
+    if (files.length > room) toast(`أقصى عدد 8 صور. هنرفع أول ${num(Math.max(room, 0))} بس`);
     for (const f of files.slice(0, Math.max(room, 0))) {
       uploading++; drawImgs();
       pending.push((async () => {
@@ -335,22 +335,24 @@ async function form(editId) {
   ['dragenter', 'dragover'].forEach(ev => dr.addEventListener(ev, e => { e.preventDefault(); dr.classList.add('over'); }));
   ['dragleave', 'drop'].forEach(ev => dr.addEventListener(ev, e => { e.preventDefault(); dr.classList.remove('over'); }));
   dr.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
+  $('f').addEventListener('input', e => { if (e.target.id) setErr(e.target.id); });
+  $('f').addEventListener('change', e => { if (e.target.id) setErr(e.target.id); });
   const validate = s => {
     let ok = true; const bad = (k, m) => { setErr(k, m); ok = false; };
     if (s === 1) {
       setErr('title'); setErr('cat'); setErr('desc'); setErr('rsub'); setErr('area');
-      if ($('title').value.trim().length < 5) bad('title', 'اكتب عنوان واضح، ٥ حروف على الأقل');
+      if ($('title').value.trim().length < 5) bad('title', 'اكتب عنوان واضح، 5 حروف على الأقل');
       if (!$('cat').value) bad('cat', 'اختار القسم');
       if ($('cat').value === 'realestate') { if (!$('rsub').value) bad('rsub', 'اختار نوع العقار'); if (!deal) { bad('rsub', 'اختار تمليك أو إيجار'); } }
-      if ($('desc').value.trim().length < 10) bad('desc', 'اكتب وصف من ١٠ حروف على الأقل');
+      if ($('desc').value.trim().length < 10) bad('desc', 'اكتب وصف من 10 حروف على الأقل');
     }
     if (s === 2) { setErr('gov'); if (!$('gov').value) bad('gov', 'اختار المحافظة'); }
     if (s === 3) {
       setErr('name'); setErr('phone'); setErr('wa');
       if ($('name').value.trim().length < 2) bad('name', 'اكتب اسمك');
       const p = phoneNorm($('phone').value);
-      if (!p) bad('phone', 'رقم التليفون مطلوب'); else if (!phoneOk(p)) bad('phone', 'رقم التليفون غير صحيح. لازم ١١ رقم ويبدأ بـ 010 أو 011 أو 012 أو 015');
-      if (!$('same').checked) { const w = phoneNorm($('wa').value); if (!phoneOk(w)) bad('wa', 'رقم الواتساب غير صحيح. لازم ١١ رقم ويبدأ بـ 010 أو 011 أو 012 أو 015'); }
+      if (!p) bad('phone', 'رقم التليفون مطلوب'); else if (!phoneOk(p)) bad('phone', 'رقم التليفون غير صحيح. لازم 11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015');
+      if (!$('same').checked) { const w = phoneNorm($('wa').value); if (!phoneOk(w)) bad('wa', 'رقم الواتساب غير صحيح. لازم 11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015'); }
     }
     if (!ok) { const f = document.querySelector('.fe:not(:empty)'); if (f) f.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
     return ok;
@@ -413,8 +415,8 @@ async function mine(q) {
 // ---------- static pages ----------
 function staticPage(k) {
   const P = {
-    about: ['عن سوقنا', `<p>سوقنا موقع إعلانات مجانية للبيع والشراء في مصر. تقدر تنشر إعلانك في دقايق، وتدوّر على عقارات وعربيات وموبايلات وأجهزة وخدمات وأكتر في ٢٠ قسم.</p><h2>إزاي بنشتغل</h2><p>كل إعلان عليه اسم صاحبه ورقم تليفونه وزرار واتساب. التواصل والاتفاق والدفع بين البائع والمشتري مباشرة.</p><h2>مهم تعرفه</h2><p>سوقنا مش طرف في أي صفقة ومبيستلمش فلوس ومبياخدش عمولة. الموقع ما بيتحققش من رقم التليفون ولا من صحة الإعلانات، فاتأكد من السلعة وقابل البائع في مكان عام وماتدفعش مقدمًا لحد ما تعاين.</p>`],
-    privacy: ['سياسة الخصوصية', `<p>آخر تحديث: ديسمبر ٢٠٢٦. سوقنا (suqna.onrender.com) موقع إعلانات مجانية. السياسة دي بتوضح إيه اللي بنجمعه وبنستخدمه ليه.</p><h2>البيانات اللي بنجمعها</h2><ul><li><b>بيانات الإعلان:</b> العنوان والوصف والسعر والصور والمحافظة، والاسم ورقم التليفون والواتساب اللي بتكتبهم بنفسك. البيانات دي بتظهر علنًا للزوار على صفحة الإعلان.</li><li><b>الدخول بجوجل (اختياري):</b> لو سجلت بجوجل بنستلم اسمك وإيميلك وصورة حسابك فقط. مبنشوفش باسورد جوجل ومبنوصلش لإيميلاتك أو ملفاتك.</li><li><b>مفتاح الجهاز:</b> لما تنشر إعلان من غير تسجيل، بنحفظ مفتاح سري في متصفحك علشان تعدّل إعلانك من نفس الجهاز.</li></ul><h2>إزاي بنستخدم البيانات</h2><p>لعرض إعلاناتك، ولتمكينك من تعديلها وحذفها، ولتسجيل دخولك، ولمنع الإساءة. مبنبيعش بياناتك ومبنستخدمش إعلانات تتبع.</p><h2>الكوكيز</h2><p>بنستخدم كوكي واحد ضروري لحفظ جلسة الدخول بجوجل. مفيش كوكيز دعاية.</p><h2>الاستضافة والحفظ</h2><p>البيانات محفوظة عند مزودي استضافة سحابية (Render وNeon). بنحتفظ بالإعلان لحد ما تحذفه أو تحذفه الإدارة.</p><h2>حقوقك</h2><p>تقدر تحذف أي إعلان بتاعك في أي وقت من صفحة إعلاناتي. لو عايز تحذف حسابك وبياناتك كلها، اتواصل مع إدارة الموقع.</p><h2>أرقام التليفون</h2><p>أي رقم بتكتبه في إعلان بيبقى ظاهر للكل. ماتكتبش بيانات مش عايزها تظهر.</p>`],
+    about: ['عن سوقنا', `<p>سوقنا موقع إعلانات مجانية للبيع والشراء في مصر. تقدر تنشر إعلانك في دقايق، وتدوّر على عقارات وعربيات وموبايلات وأجهزة وخدمات وأكتر في 20 قسم.</p><h2>إزاي بنشتغل</h2><p>كل إعلان عليه اسم صاحبه ورقم تليفونه وزرار واتساب. التواصل والاتفاق والدفع بين البائع والمشتري مباشرة.</p><h2>مهم تعرفه</h2><p>سوقنا مش طرف في أي صفقة ومبيستلمش فلوس ومبياخدش عمولة. الموقع ما بيتحققش من رقم التليفون ولا من صحة الإعلانات، فاتأكد من السلعة وقابل البائع في مكان عام وماتدفعش مقدمًا لحد ما تعاين.</p>`],
+    privacy: ['سياسة الخصوصية', `<p>آخر تحديث: ديسمبر 2026. سوقنا (suqna.onrender.com) موقع إعلانات مجانية. السياسة دي بتوضح إيه اللي بنجمعه وبنستخدمه ليه.</p><h2>البيانات اللي بنجمعها</h2><ul><li><b>بيانات الإعلان:</b> العنوان والوصف والسعر والصور والمحافظة، والاسم ورقم التليفون والواتساب اللي بتكتبهم بنفسك. البيانات دي بتظهر علنًا للزوار على صفحة الإعلان.</li><li><b>الدخول بجوجل (اختياري):</b> لو سجلت بجوجل بنستلم اسمك وإيميلك وصورة حسابك فقط. مبنشوفش باسورد جوجل ومبنوصلش لإيميلاتك أو ملفاتك.</li><li><b>مفتاح الجهاز:</b> لما تنشر إعلان من غير تسجيل، بنحفظ مفتاح سري في متصفحك علشان تعدّل إعلانك من نفس الجهاز.</li></ul><h2>إزاي بنستخدم البيانات</h2><p>لعرض إعلاناتك، ولتمكينك من تعديلها وحذفها، ولتسجيل دخولك، ولمنع الإساءة. مبنبيعش بياناتك ومبنستخدمش إعلانات تتبع.</p><h2>الكوكيز</h2><p>بنستخدم كوكي واحد ضروري لحفظ جلسة الدخول بجوجل. مفيش كوكيز دعاية.</p><h2>الاستضافة والحفظ</h2><p>البيانات محفوظة عند مزودي استضافة سحابية (Render وNeon). بنحتفظ بالإعلان لحد ما تحذفه أو تحذفه الإدارة.</p><h2>التواصل</h2><p>للاستفسار عن الخصوصية أو لحذف بياناتك: abokremmostafah@gmail.com</p><h2>حقوقك</h2><p>تقدر تحذف أي إعلان بتاعك في أي وقت من صفحة إعلاناتي. لو عايز تحذف حسابك وبياناتك كلها، اتواصل مع إدارة الموقع.</p><h2>أرقام التليفون</h2><p>أي رقم بتكتبه في إعلان بيبقى ظاهر للكل. ماتكتبش بيانات مش عايزها تظهر.</p>`],
     terms: ['شروط الاستخدام', `<p>باستخدامك سوقنا انت موافق على الشروط دي.</p><h2>الخدمة</h2><p>سوقنا منصة مجانية لعرض الإعلانات. الموقع مش طرف في الصفقة بين البائع والمشتري ومش مسؤول عن جودة السلعة أو صحة الإعلان أو تنفيذ الاتفاق، ومبيستلمش فلوس.</p><h2>مسؤولية المعلن</h2><ul><li>تكتب بيانات صحيحة وتملك اللي بتعرضه.</li><li>تكتب رقم تليفونك الحقيقي.</li><li>ممنوع نشر أي حاجة مخالفة للقانون المصري، أو مسروقة، أو مزيفة، أو مخدرات أو أسلحة، أو محتوى مسيء أو مضلل.</li><li>ممنوع تكرار نفس الإعلان أو الإعلانات الوهمية والاحتيال.</li></ul><h2>التعامل بين الناس</h2><p>اتأكد من السلعة وقابل الطرف التاني في مكان عام، وماتحوّلش فلوس قبل المعاينة.</p><h2>حق الإدارة</h2><p>للإدارة حق حذف أي إعلان أو إيقاف أي مستخدم يخالف الشروط من غير إنذار.</p><h2>التعديل</h2><p>ممكن نعدل الشروط، واستمرارك في الاستخدام معناه الموافقة على النسخة الجديدة.</p>`]
   };
   const [t, h] = P[k]; document.title = t + ' - سوقنا';

@@ -205,3 +205,6 @@ body.hasCta .bnav{display:none}
 
 .hsearch input{width:100%}
 @media(min-width:1000px){.hact .lnk{display:block}}
+
+@media(min-width:900px){.detail{grid-template-columns:1.4fr 1fr;grid-template-areas:"g s" "d s"}.d-gal{grid-area:g}.d-desc{grid-area:d}.side{grid-area:s}.detail{align-content:start}}
+.stat b,.price,.kv dd{font-variant-numeric:lining-nums}

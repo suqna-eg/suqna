@@ -456,6 +456,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(302, { Location: '/admin', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Set-Cookie': `adm=${tok}; HttpOnly; Path=/; Max-Age=86400; SameSite=Lax; Secure` });
       return res.end();
     }
+    if (p === '/privacy' || p === '/terms' || p === '/about') return serveFile(res, path.join(ROOT, 'public', p.slice(1) + '.html'));
     if (p === '/admin' || p === '/admin/') return serveFile(res, path.join(ROOT, 'public', 'admin.html'));
     const f = path.join(ROOT, 'public', p === '/' ? 'index.html' : path.normalize(p).replace(/^(\.\.[\/\\])+/, ''));
     if (!f.startsWith(path.join(ROOT, 'public'))) { res.writeHead(403); return res.end(); }
