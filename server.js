@@ -123,11 +123,65 @@ function getG(req) {
 }
 const keyH = k => crypto.createHash('sha256').update('ak:' + String(k || '')).digest('hex');
 function ownsAd(req, key, ad) { const g = getG(req); if (g && ad.owner === g.sub) return true; return !!(key && ad.keyHash && ad.keyHash === keyH(key)); }
+
+// ---- stats ----
+const TZ = 'Africa/Cairo';
+const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+const dayKey = (t = now()) => dayFmt.format(new Date(t));
+const BOT = /bot|crawl|spider|slurp|preview|fetch|monitor|uptime|curl|wget|python|java\/|go-http|axios|node-fetch|scrapy|facebookexternalhit|whatsapp|telegram|headless|lighthouse|pingdom|httpclient|okhttp|libwww|php/i;
+function visitorHash(req, withDay) {
+  const ip = String((req.headers['x-forwarded-for'] || req.socket.remoteAddress || '')).split(',')[0].trim();
+  const ua = String(req.headers['user-agent'] || '');
+  db.statSalt = db.statSalt || uid(16);
+  return crypto.createHash('sha256').update(db.statSalt + '|' + ip + '|' + ua + (withDay ? '|' + dayKey() : '')).digest('hex').slice(0, 16);
+}
+function recordHit(req, adId, key) {
+  const ua = String(req.headers['user-agent'] || '');
+  if (!ua || BOT.test(ua)) return { counted: false, why: 'bot' };
+  if (isAdmin(req)) return { counted: false, why: 'admin' };
+  db.stats = db.stats || { days: {}, totalPv: 0, totalUv: 0 };
+  const st = db.stats, today = dayKey();
+  for (const d of Object.keys(st.days)) if (d !== today) delete st.days[d].seen;
+  const day = st.days[today] = st.days[today] || { pv: 0, uv: 0, av: 0, seen: {} };
+  day.seen = day.seen || {};
+  const hd = visitorHash(req, true);
+  day.pv++; st.totalPv++;
+  if (!day.seen[hd]) { day.seen[hd] = 1; day.uv++; st.totalUv++; }
+  let adCounted = false;
+  if (adId) {
+    const ad = db.ads.find(a => a.id === adId);
+    if (ad && ad.status !== 'deleted' && !ownsAd(req, key, ad)) {
+      if (ad.vday !== today) { ad.vday = today; ad.vtoday = []; }
+      if (!ad.vtoday.includes(hd)) {
+        ad.vtoday.push(hd); ad.views = (ad.views || 0) + 1; day.av = (day.av || 0) + 1; adCounted = true;
+        ad.vset = ad.vset || []; const ha = visitorHash(req, false);
+        if (!ad.vset.includes(ha)) { ad.vset.push(ha); ad.uviews = (ad.uviews || 0) + 1; if (ad.vset.length > 5000) ad.vset.shift(); }
+      }
+    }
+  }
+  save();
+  return { counted: true, adCounted };
+}
+function statsReport() {
+  const st = db.stats || { days: {}, totalPv: 0, totalUv: 0 }, today = dayKey();
+  const ymd = t => dayKey(t);
+  const yest = ymd(now() - 86400e3), mo = today.slice(0, 7);
+  const g = k => st.days[k] || { pv: 0, uv: 0, av: 0 };
+  const series = [];
+  for (let i = 13; i >= 0; i--) { const k = ymd(now() - i * 86400e3); series.push({ day: k, pv: g(k).pv, uv: g(k).uv }); }
+  let mpv = 0, muv = 0; for (const k of Object.keys(st.days)) if (k.startsWith(mo)) { mpv += st.days[k].pv; muv += st.days[k].uv; }
+  const live = db.ads.filter(a => a.status !== 'deleted');
+  return {
+    today: { pv: g(today).pv, uv: g(today).uv }, yesterday: { pv: g(yest).pv, uv: g(yest).uv }, month: { pv: mpv, uv: muv }, total: { pv: st.totalPv, uv: st.totalUv },
+    series, adViewsTotal: live.reduce((n, a) => n + (a.views || 0), 0), adViewsToday: g(today).av || 0,
+    top: [...live].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 10).filter(a => a.views).map(a => ({ id: a.id, title: a.title, views: a.views || 0, uviews: a.uviews || 0, status: a.status }))
+  };
+}
 function pub(ad) {
-  const { orderId, keyHash, owner, ...rest } = ad;
+  const { orderId, keyHash, owner, vset, vday, vtoday, ...rest } = ad;
   return { ...rest, reserved: ad.status === 'reserved', sold: ad.status === 'sold' };
 }
-function pubFull(ad) { const { keyHash, owner, ...r0 } = ad; return { ...r0, reserved: ad.status === 'reserved', sold: ad.status === 'sold' }; }
+function pubFull(ad) { const { keyHash, owner, vset, vday, vtoday, ...r0 } = ad; return { ...r0, reserved: ad.status === 'reserved', sold: ad.status === 'sold' }; }
 function userOf(ad) { return db.users[ad.phone]; }
 function visible(ad) { const u = userOf(ad); return (ad.status === 'published' || ad.status === 'reserved') && !(u && u.suspended); }
 
@@ -237,7 +291,6 @@ async function api(req, res, url) {
   if ((mm = /^\/api\/ads\/(ad\d+)$/.exec(p)) && m === 'GET') {
     const ad = db.ads.find(a => a.id === mm[1]);
     if (!ad || !(visible(ad) || (ad.status === 'sold' && !(userOf(ad) || {}).suspended))) return err(res, 404, 'الإعلان مش موجود أو غير منشور');
-    ad.views++; save();
     return json(res, 200, pub(ad));
   }
   if (p === '/api/upload' && m === 'POST') {
@@ -270,6 +323,13 @@ async function api(req, res, url) {
     const g = getG(req);
     const list = db.ads.filter(a => a.status !== 'deleted' && ((g && a.owner === g.sub) || (keys[a.id] && a.keyHash === keyH(keys[a.id])))).sort((a, c) => c.createdAt - a.createdAt);
     return json(res, 200, { ads: list.map(pubFull) });
+  }
+  if (p === '/api/hit' && m === 'POST') {
+    if (tooMany('hit:' + req.socket.remoteAddress, 300, 600e3)) return json(res, 200, { ok: false });
+    fail('hit:' + req.socket.remoteAddress);
+    let b = {}; try { b = JSON.parse((await body(req, 4096)).toString() || '{}'); } catch (e) {}
+    const r = recordHit(req, /^ad\d+$/.test(b.ad || '') ? b.ad : null, b.key);
+    return json(res, 200, { ok: true, counted: r.counted });
   }
   if (p === '/api/me' && m === 'GET') { const g = getG(req); return json(res, 200, { user: g ? { name: g.name, email: g.email, picture: g.picture } : null }); }
   if (p === '/api/logout' && m === 'POST') { return json(res, 200, { ok: true }, { 'Set-Cookie': 'gu=; Path=/; Max-Age=0' }); }
@@ -321,6 +381,7 @@ async function api(req, res, url) {
   }
   if (p.startsWith('/api/admin/')) {
     if (!isAdmin(req)) return err(res, 401, 'لازم تسجل دخول');
+    if (p === '/api/admin/stats' && m === 'GET') return json(res, 200, statsReport());
     if (p === '/api/admin/logout' && m === 'POST') { return json(res, 200, { ok: true }, { 'Set-Cookie': 'adm=; Path=/; Max-Age=0' }); }
     if (p === '/api/admin/data' && m === 'GET') {
       const cnt = s => db.ads.filter(a => a.status === s).length;

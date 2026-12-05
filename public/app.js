@@ -93,10 +93,17 @@ function parseHash() {
   const [p, qs] = h.split('?');
   return { parts: p.split('/').filter(Boolean), q: new URLSearchParams(qs || '') };
 }
+let lastHit = '';
+function hit(parts) {
+  const sig = location.hash; if (sig === lastHit) return; lastHit = sig;
+  const adId = parts[0] === 'ad' ? parts[1] : null;
+  try { fetch('/api/hit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ad: adId, key: adId ? getKeys()[adId] : undefined }), keepalive: true }).catch(() => {}); } catch (e) {}
+}
 async function route() {
   window.scrollTo(0, 0); megaToggle(false);
   document.body.classList.remove('hasCta'); $app.onclick = null;
   const { parts, q } = parseHash();
+  hit(parts);
   markNav(!parts.length ? 'home' : { search: 'search', new: 'new', edit: 'new', mine: 'mine', account: 'account', login: 'account' }[parts[0]] || '');
   document.title = 'سوقنا - بيع واشتري في مصر';
   try {
@@ -179,7 +186,7 @@ async function adPage(id) {
   const kv = [['القسم', catName(a.cat) + (a.sub ? ' - ' + subName(a.cat, a.sub) : '')]];
   if (a.deal) kv.push(['النوع', a.deal === 'own' ? 'تمليك (بيع)' : 'إيجار']);
   if (a.re) { kv.push(['المساحة', num(a.re.area) + ' م²']); if (a.re.rooms != null) kv.push(['عدد الغرف', num(a.re.rooms)]); if (a.re.floor != null) kv.push(['الدور', num(a.re.floor)]); if (a.re.finish) kv.push(['التشطيب', a.re.finish]); }
-  kv.push(['المكان', a.gov + (a.city ? ' - ' + a.city : '')], ['التاريخ', fullDate(a.createdAt)], ['المشاهدات', num(a.views)]);
+  kv.push(['المكان', a.gov + (a.city ? ' - ' + a.city : '')], ['التاريخ', fullDate(a.createdAt)], ['المشاهدات', num(a.views || 0)], ['عدد المشاهدين', num(a.uviews || 0)]);
   const mine_ = !!getKeys()[a.id] || false;
   $app.innerHTML = `<div class="crumb"><a href="#/">الرئيسية</a> / <a href="#/search?cat=${a.cat}">${esc(catName(a.cat))}</a></div>
   <div class="detail"><div class="d-gal">${gal}</div>
@@ -395,6 +402,7 @@ async function mine(q) {
   ${r.ads.length ? r.ads.map(a => `<div class="row-ad" data-id="${a.id}"><a class="th" href="#/ad/${a.id}">${a.images[0] ? `<img src="${esc(a.images[0])}" alt="">` : ''}</a>
     <div class="in-"><div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:2px"><span class="badge ${a.type}">${a.type === 'want' ? 'مطلوب' : 'للبيع'}</span><span class="badge st">${STATUS[a.status]}</span>${a.sample ? '<span class="badge sample">مثال</span>' : ''}</div>
     <div class="ttl">${esc(a.title)}</div>${priceHtml(a)}
+    <div class="meta" style="display:flex;align-items:center;gap:6px;margin-top:2px"><svg class="i" style="width:16px;height:16px" viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>${num(a.views || 0)} مشاهدة · ${num(a.uviews || 0)} مشاهد</div>
     <div class="acts"><a class="btn" href="#/ad/${a.id}">عرض</a><a class="btn" href="#/edit/${a.id}">تعديل</a>
     ${a.status === 'suspended' ? '' : `<button class="btn" data-act="${a.status === 'published' ? 'unpublished' : 'published'}">${a.status === 'published' ? 'إلغاء النشر' : 'نشر'}</button>`}
     ${['published', 'reserved'].includes(a.status) ? `<button class="btn" data-act="${a.status === 'reserved' ? 'published' : 'reserved'}">${a.status === 'reserved' ? 'إلغاء الحجز' : 'محجوز'}</button><button class="btn" data-act="sold">تم البيع</button>` : ''}
