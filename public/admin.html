@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>لوحة الإدارة - سوقنا</title><link rel="stylesheet" href="/style.css">
+<style>
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:12px 0;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}@media(min-width:700px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stat{background:#fff;border:1px solid var(--line);border-radius:4px;padding:10px 12px}.stat b{display:block;font-size:26px;line-height:1.2}.stat span{color:var(--mute);font-size:14px}
+.li{background:#fff;border:1px solid var(--line);border-radius:4px;padding:10px;margin-bottom:8px}
+.li .t{font-weight:600}.li .m{color:var(--mute);font-size:13px}
+.logrow{padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+</style></head><body>
+<header class="top"><div class="wrap top-in"><a class="brand" href="/admin">لوحة الإدارة</a><nav class="nav"><a href="/">المتجر</a><button class="btn btn-sm" id="out" hidden>خروج</button></nav></div></header>
+<main class="wrap" id="app"></main>
+<div id="toast" class="toast"></div>
+<script>
+const $app=document.getElementById('app');
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf=new Intl.NumberFormat('ar-EG'),num=n=>nf.format(n);
+const EG=n=>num(Math.round(n*100)/100)+' ج.م';
+let ofil='all';
+const ST={reserved:'محجوز',sold:'تم البيع',published:'منشور',unpublished:'غير منشور (من صاحبه)',suspended:'موقوف من الإدارة',deleted:'محذوف'};
+const dt=t=>new Date(t).toLocaleString('ar-EG',{day:'numeric',month:'long',hour:'numeric',minute:'2-digit'});
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2500)}
+async function api(p,body){const r=await fetch(p,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(r.status===401&&p!=='/api/admin/login'){login();throw new Error('auth')}if(!r.ok)throw new Error(j.error||'خطأ');return j}
+function login(msg){document.getElementById('out').hidden=true;$app.innerHTML=`<h1>دخول الإدارة</h1><form id="lf" class="panel"><div class="field"><label class="f" for="pw">كلمة السر</label><input class="in" id="pw" type="password" autocomplete="current-password"></div><div id="m">${msg?`<div class="err">${esc(msg)}</div>`:''}</div><button class="btn btn-ink" style="width:100%">دخول</button></form>`;
+document.getElementById('lf').onsubmit=async e=>{e.preventDefault();try{await api('/api/admin/login',{password:document.getElementById('pw').value});load()}catch(er){login(er.message)}}}
+let confirmed=0,tab='over',fil='all',D;
+async function load(){try{D=await api('/api/admin/data')}catch(e){return}document.getElementById('out').hidden=false;draw()}
+function draw(){
+const s=D.stats,cat=id=>(D.categories.find(c=>c.id===id)||{}).name||'';
+const tabs=[['over','نظرة عامة'],['ads','الإعلانات'],['users','المستخدمين'],['cats','الأقسام']];
+let h=`<div class="tabs">${tabs.map(([k,v])=>`<button class="chip ${tab===k?'on':''}" data-tab="${k}">${v}</button>`).join('')}</div>`;
+if(tab==='over'){h+=`<div class="stats"><div class="stat"><b>${num(s.ads)}</b><span>إجمالي الإعلانات</span></div><div class="stat"><b>${num(s.published)}</b><span>منشور</span></div><div class="stat"><b>${num(s.users)}</b><span>المستخدمين</span></div><div class="stat"><b>${num(s.suspended+s.unpublished)}</b><span>موقوف / غير منشور</span></div><div class="stat"><b>${num(s.sell)}</b><span>عروض بيع منشورة</span></div><div class="stat"><b>${num(s.want)}</b><span>طلبات شراء منشورة</span></div><div class="stat"><b>${num(s.deleted)}</b><span>محذوف</span></div><div class="stat"><b>${num(s.suspendedUsers)}</b><span>مستخدمين موقوفين</span></div></div><h2>آخر النشاط</h2>${D.log.length?D.log.map(l=>`<div class="logrow">${esc(l.msg)}<div class="m" style="color:var(--mute);font-size:12px">${dt(l.t)}</div></div>`).join(''):'<div class="empty">مفيش نشاط لسه</div>'}`}
+if(tab==='ads'){const fl=[['all','الكل'],['published','منشور'],['unpublished','غير منشور'],['suspended','موقوف'],['deleted','محذوف']];
+const list=D.ads.filter(a=>fil==='all'||a.status===fil);
+h+=(D.ads.some(a=>a.sample&&a.status!=='deleted')?'<div class="note">فيه إعلانات تجريبية (مكتوب عليها "مثال"). <button class="btn btn-sm btn-danger" id="delsamples">حذف كل الإعلانات التجريبية</button></div>':'')+`<div class="cats" style="padding-top:0">${fl.map(([k,v])=>`<button class="chip ${fil===k?'on':''}" data-fil="${k}">${v}${k==='all'?'':' ('+num(D.ads.filter(a=>a.status===k).length)+')'}</button>`).join('')}</div>`+(list.length?list.map(a=>`<div class="li" data-id="${a.id}"><div class="t">${esc(a.title)}</div><div class="m">${a.type==='want'?'مطلوب':'للبيع'} - ${esc(cat(a.cat))} - ${esc(a.gov)} - ${esc(a.name)} <span dir="ltr">${esc(a.phone)}</span></div><div class="m">${ST[a.status]} - ${dt(a.updatedAt)} - ${num(a.views)} مشاهدة</div><div class="acts">${a.status==='deleted'?'':`<a class="btn" target="_blank" href="/#/ad/${a.id}">فتح</a>`}${a.status==='published'?'<button class="btn" data-s="suspended">إيقاف</button>':a.status!=='deleted'?'<button class="btn" data-s="published">تفعيل</button>':'<button class="btn" data-s="published">استرجاع</button>'}${a.status!=='deleted'?'<button class="btn btn-danger" data-s="deleted">حذف</button>':''}</div></div>`).join(''):'<div class="empty">مفيش إعلانات</div>')}
+if(tab==='users'){h+=D.users.length?D.users.map(u=>`<div class="li" data-p="${u.phone}"><div class="t">${esc(u.name)} <span class="m" dir="ltr">${esc(u.phone)}</span></div><div class="m">${num(u.adCount)} إعلان - انضم ${dt(u.createdAt)} - ${u.suspended?'موقوف':'نشط'}</div><div class="acts"><button class="btn ${u.suspended?'':'btn-danger'}" data-u="${u.suspended?0:1}">${u.suspended?'تفعيل':'إيقاف'}</button></div></div>`).join(''):'<div class="empty">مفيش مستخدمين</div>';h+=`<div class="note">إيقاف المستخدم بيخفي كل إعلاناته من المتجر وبيمنعه من النشر والتعديل.</div>`}
+if(tab==='cats'){h+=D.categories.map(c=>`<div class="li" data-c="${c.id}"><div style="display:flex;gap:8px"><input class="in" value="${esc(c.name)}" maxlength="40"><button class="btn" data-save="1">حفظ</button></div></div>`).join('')+`<div class="li"><label class="f" for="nc">قسم جديد</label><div style="display:flex;gap:8px"><input class="in" id="nc" maxlength="40" placeholder="اسم القسم"><button class="btn btn-accent" id="addc">إضافة</button></div></div>`}
+$app.innerHTML=h}
+$app.onclick=async e=>{const t=e.target.closest('[data-tab]');if(t){tab=t.dataset.tab;return draw()}
+const f=e.target.closest('[data-fil]');if(f){fil=f.dataset.fil;return draw()}
+try{
+const sb=e.target.closest('[data-s]');if(sb){const id=sb.closest('.li').dataset.id;if(sb.dataset.s==='deleted'&&sb.dataset.sure!=='1'){sb.dataset.sure='1';sb.textContent='تأكيد الحذف؟';return}await api('/api/admin/ads/'+id,{status:sb.dataset.s});toast('تم');return load()}
+const ub=e.target.closest('[data-u]');if(ub){await api('/api/admin/users/'+ub.closest('.li').dataset.p,{suspended:ub.dataset.u==='1'});toast('تم');return load()}
+const sv=e.target.closest('[data-save]');if(sv){const row=sv.closest('.li');await api('/api/admin/categories',{id:row.dataset.c,name:row.querySelector('input').value});toast('تم حفظ الاسم');return load()}
+if(e.target.id==='delsamples'){if(!confirmed){confirmed=1;e.target.textContent='تأكيد؟ اضغط تاني';return}confirmed=0;const r=await api('/api/admin/delete-samples',{});toast('تم حذف '+num(r.deleted));return load()}
+if(e.target.id==='addc'){await api('/api/admin/categories',{name:document.getElementById('nc').value});toast('تمت الإضافة');return load()}
+}catch(er){if(er.message!=='auth')toast(er.message)}};
+document.getElementById('out').onclick=async()=>{await api('/api/admin/logout',{});login()};
+load().catch(()=>{});
+fetch('/api/admin/data').then(r=>{if(r.status===401)login()});
+</script></body></html>
