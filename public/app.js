@@ -398,7 +398,7 @@ async function mine(q) {
     <div class="acts"><a class="btn" href="#/ad/${a.id}">عرض</a><a class="btn" href="#/edit/${a.id}">تعديل</a>
     ${a.status === 'suspended' ? '' : `<button class="btn" data-act="${a.status === 'published' ? 'unpublished' : 'published'}">${a.status === 'published' ? 'إلغاء النشر' : 'نشر'}</button>`}
     ${['published', 'reserved'].includes(a.status) ? `<button class="btn" data-act="${a.status === 'reserved' ? 'published' : 'reserved'}">${a.status === 'reserved' ? 'إلغاء الحجز' : 'محجوز'}</button><button class="btn" data-act="sold">تم البيع</button>` : ''}
-    <button class="btn btn-danger" data-act="del">حذف</button></div></div></div>`).join('') : empty('مفيش إعلانات على الجهاز ده', USER ? '' : 'لو نشرت إعلان من جهاز تاني، سجّل دخول بجوجل.', '<br><a class="btn btn-accent" href="#/new">أضف إعلان</a>')}`;
+    <button class="btn btn-danger" data-act="del">حذف</button></div></div></div>`).join('') : empty(USER ? 'مفيش إعلانات على حسابك' : 'مفيش إعلانات على الجهاز ده', USER ? '' : 'لو نشرت إعلان من جهاز تاني، سجّل دخول بجوجل.', '<br><a class="btn btn-accent" href="#/new">أضف إعلان</a>')}`;
   $app.onclick = async e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const id = b.closest('.row-ad').dataset.id, act = b.dataset.act, key = getKeys()[id];
